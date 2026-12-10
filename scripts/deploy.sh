@@ -2,7 +2,7 @@
 # deploy.sh — Deploy a slide deck to Vercel for instant sharing
 #
 # Usage:
-#   bash scripts/deploy.sh <path-to-slide-folder-or-html>
+#   bash scripts/deploy.sh <path-to-slide-folder-or-html> [--dry-run]
 #
 # Examples:
 #   bash scripts/deploy.sh ./my-pitch-deck/
@@ -34,7 +34,7 @@ err()   { echo -e "${RED}✗${NC} $*" >&2; }
 # ─── Input validation ─────────────────────────────────────
 
 if [[ $# -lt 1 ]]; then
-    err "Usage: bash scripts/deploy.sh <path-to-slide-folder-or-html>"
+    err "Usage: bash scripts/deploy.sh <path-to-slide-folder-or-html> [--dry-run]"
     err ""
     err "Examples:"
     err "  bash scripts/deploy.sh ./my-pitch-deck/"
@@ -43,36 +43,59 @@ if [[ $# -lt 1 ]]; then
 fi
 
 INPUT="$1"
+DRY_RUN=false
+[[ "${2:-}" == "--dry-run" ]] && DRY_RUN=true
 
-# If input is a single HTML file, create a temp directory with it as index.html
+# ─── Collect exactly what gets uploaded ──────────────────
+# Only regular files referenced by the HTML and resolving inside its folder
+# are copied (no directories, symlinks, "..", absolute paths or secrets).
+# A manifest is always printed before uploading; --dry-run stops there.
+
+is_sensitive() {
+    case "$(basename "$1")" in
+        .env|.env.*|*.pem|*.key|*.p12|*.pfx|id_rsa*|id_ed25519*|id_ecdsa*|.npmrc|.netrc|.git*|.DS_Store) return 0 ;;
+    esac
+    case "/$1/" in */.git/*|*/.ssh/*|*/node_modules/*) return 0 ;; esac
+    return 1
+}
+
+extract_refs() {
+    # src=/href=/poster= with double, single or no quotes, plus CSS url(...)
+    grep -oE "(src|href|poster)[[:space:]]*=[[:space:]]*(\"[^\"]*\"|'[^']*'|[^[:space:]>\"']+)|url\([[:space:]]*(\"[^\"]*\"|'[^']*'|[^)\"']+)[[:space:]]*\)" "$1" 2>/dev/null \
+        | sed -E "s/^(src|href|poster)[[:space:]]*=[[:space:]]*//; s/^url\([[:space:]]*//; s/[[:space:]]*\)\$//; s/^[\"']//; s/[\"']\$//" \
+        | sort -u
+}
+
+WORK_ROOT=""
 if [[ -f "$INPUT" && "$INPUT" == *.html ]]; then
-    DEPLOY_DIR=$(mktemp -d)
+    WORK_ROOT=$(mktemp -d)
+    DEPLOY_DIR="$WORK_ROOT/deck"
+    mkdir -p "$DEPLOY_DIR"
     cp "$INPUT" "$DEPLOY_DIR/index.html"
-    PARENT_DIR=$(dirname "$INPUT")
+    PARENT_DIR=$(cd "$(dirname "$INPUT")" && pwd -P)
 
-    # Parse the HTML for local file references (src="...", url('...'), href="...")
-    # and copy any referenced local files into the deploy directory
-    grep -oE '(src|href|url\()["'"'"']?[^"'"'"'>)]+' "$INPUT" 2>/dev/null | \
-        sed "s/^src=//; s/^href=//; s/^url(//; s/[\"']//g" | \
-        grep -v '^http' | grep -v '^data:' | grep -v '^#' | grep -v '^/' | \
-        sort -u | while read -r ref; do
-            # Resolve the reference relative to the HTML file's directory
-            SOURCE_FILE="$PARENT_DIR/$ref"
-            if [[ -e "$SOURCE_FILE" ]]; then
-                # Preserve directory structure for nested paths (e.g., assets/img.png)
-                TARGET_DIR="$DEPLOY_DIR/$(dirname "$ref")"
-                mkdir -p "$TARGET_DIR"
-                cp -r "$SOURCE_FILE" "$TARGET_DIR/"
-            fi
-        done
-
-    # Also copy any assets/ folder if it exists (common convention)
-    if [[ -d "$PARENT_DIR/assets" ]]; then
-        cp -r "$PARENT_DIR/assets" "$DEPLOY_DIR/assets" 2>/dev/null || true
-    fi
+    COPIED=0; SKIPPED=0
+    while IFS= read -r ref; do
+        ref="${ref%%[?#]*}"                       # drop ?query and #fragment
+        [[ -z "$ref" ]] && continue
+        case "$ref" in
+            /*|*:*|.|./|..|../*|*/../*|*/..|~*) continue ;;   # absolute, URL/scheme, traversal
+        esac
+        ref="${ref#./}"
+        SOURCE_FILE="$PARENT_DIR/$ref"
+        [[ -f "$SOURCE_FILE" && ! -L "$SOURCE_FILE" ]] || continue   # regular files only
+        SRC_DIR=$(cd "$(dirname "$SOURCE_FILE")" 2>/dev/null && pwd -P) || continue
+        case "$SRC_DIR/" in "$PARENT_DIR"/*) ;; *) continue ;; esac  # must stay inside deck folder
+        if is_sensitive "$ref"; then
+            warn "Skipping sensitive-looking file: $ref"; SKIPPED=$((SKIPPED+1)); continue
+        fi
+        mkdir -p "$DEPLOY_DIR/$(dirname "$ref")"
+        cp "$SOURCE_FILE" "$DEPLOY_DIR/$ref"
+        COPIED=$((COPIED+1))
+    done < <(extract_refs "$INPUT")
 
     CLEANUP_TEMP=true
-    info "Single HTML file detected — preparing for deployment..."
+    info "Single HTML file detected — copied index.html + $COPIED referenced file(s) ($SKIPPED skipped)."
 elif [[ -d "$INPUT" ]]; then
     # Verify the folder has an index.html
     if [[ ! -f "$INPUT/index.html" ]]; then
@@ -80,11 +103,29 @@ elif [[ -d "$INPUT" ]]; then
         err "Make sure your presentation folder has an index.html."
         exit 1
     fi
+    INPUT_REAL=$(cd "$INPUT" && pwd -P)
+    if [[ "$INPUT_REAL" == "$(cd ~ && pwd -P)" || -e "$INPUT/.git" ]] || compgen -G "$INPUT/.env*" >/dev/null; then
+        err "Refusing to deploy '$INPUT': it looks like a home or project folder (.git or .env present)."
+        err "Put only the deck (index.html + its assets) in a new, empty folder and deploy that."
+        exit 1
+    fi
     DEPLOY_DIR="$INPUT"
     CLEANUP_TEMP=false
 else
     err "'$INPUT' is not a valid HTML file or directory."
     exit 1
+fi
+
+# ─── Manifest: exactly what will be uploaded ──────────────
+echo ""
+info "Files that will be uploaded (publicly) from: $DEPLOY_DIR"
+( cd "$DEPLOY_DIR" && find . -type f | sed 's|^\./|    |' | sort )
+FILE_COUNT=$(find "$DEPLOY_DIR" -type f | wc -l | tr -d ' ')
+info "Total: $FILE_COUNT file(s), $(du -sh "$DEPLOY_DIR" | cut -f1)"
+if [[ "$DRY_RUN" == "true" ]]; then
+    ok "Dry run — nothing was uploaded."
+    [[ "$CLEANUP_TEMP" == "true" ]] && rm -rf "$WORK_ROOT"
+    exit 0
 fi
 
 # ─── Step 1: Check for Vercel CLI ─────────────────────────
@@ -146,7 +187,7 @@ if ! $VERCEL_CMD whoami &>/dev/null 2>&1; then
     echo ""
     $VERCEL_CMD login || {
         err "Login failed. Please run 'vercel login' manually and try again."
-        [[ "$CLEANUP_TEMP" == "true" ]] && rm -rf "$DEPLOY_DIR"
+        [[ "$CLEANUP_TEMP" == "true" ]] && rm -rf "$WORK_ROOT"
         exit 1
     }
     echo ""
@@ -176,11 +217,13 @@ fi
 # - lowercase, replace spaces/special chars with hyphens
 # - collapse multiple hyphens, trim to 100 chars
 DECK_NAME=$(echo "$DECK_NAME" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9._-]/-/g' | sed 's/--*/-/g' | sed 's/^-//;s/-$//' | cut -c1-100)
+# Never allow an empty / dot-only name (would make the rename target $TMPDIR itself)
+[[ -z "${DECK_NAME//./}" ]] && DECK_NAME="slides-deck"
 
 # Vercel uses the directory name as the project name, so rename the deploy
 # directory to the sanitized deck name (avoids deprecated --name flag)
 if [[ "$CLEANUP_TEMP" == "true" ]]; then
-    RENAMED_DIR="$(dirname "$DEPLOY_DIR")/$DECK_NAME"
+    RENAMED_DIR="$WORK_ROOT/$DECK_NAME"
     mv "$DEPLOY_DIR" "$RENAMED_DIR"
     DEPLOY_DIR="$RENAMED_DIR"
 fi
@@ -188,7 +231,7 @@ fi
 DEPLOY_OUTPUT=$($VERCEL_CMD deploy "$DEPLOY_DIR" --yes --prod 2>&1) || {
     err "Deployment failed:"
     echo "$DEPLOY_OUTPUT"
-    [[ "$CLEANUP_TEMP" == "true" ]] && rm -rf "$DEPLOY_DIR"
+    [[ "$CLEANUP_TEMP" == "true" ]] && rm -rf "$WORK_ROOT"
     exit 1
 }
 
@@ -214,5 +257,5 @@ echo ""
 # ─── Cleanup ──────────────────────────────────────────────
 
 if [[ "$CLEANUP_TEMP" == "true" ]]; then
-    rm -rf "$DEPLOY_DIR"
+    rm -rf "$WORK_ROOT"
 fi

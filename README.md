@@ -564,7 +564,7 @@ bash scripts/deploy.sh ./my-deck/
 bash scripts/deploy.sh ./presentation.html
 ```
 
-Uses [Vercel](https://vercel.com) (free tier). The skill walks you through signup and login if it's your first time.
+Uses [Vercel](https://vercel.com) (free tier) if you're signed in to it, or ask for it; the skill walks you through signup and login if it's your first time. Otherwise the skill publishes your slides with [ShipStatic](https://shipstatic.com), with no account needed, and tells you when the link stops working and how to keep it.
 
 ### Export to PDF
 
@@ -582,7 +582,7 @@ Uses [Playwright](https://playwright.dev) to screenshot each slide at 1920×1080
 - A local coding agent with filesystem access and the ability to run shell commands
 - Claude Code is required only for the custom marketplace-source install and `/frontend-slides:frontend-slides` command
 - For PPT conversion: Python with `python-pptx` library
-- For URL deployment: Node.js + Vercel account (free)
+- For URL deployment: Node.js (a Vercel account is optional)
 - For PDF export: Node.js (Playwright installs automatically)
 
 ## Credits

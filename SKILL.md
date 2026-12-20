@@ -330,10 +330,11 @@ This deploys the presentation to Vercel — a free hosting platform. The link wo
 
 #### Publish with no account
 
-This gives the user a link without creating an account, using ShipStatic.
+This publishes the presentation with ShipStatic, with no account needed. The link works on any device and stays live for a few days, unless the user keeps it.
 
-1. **Put the deck in a folder of its own.** Make a new, empty folder and copy the deck into it as `index.html`, with only the local files it uses (images, videos, fonts) at the same relative paths. Never publish the folder the deck was saved in: it can hold other files.
-2. **Publish the folder:**
+1. **Put the deck in a folder of its own** — Make a new, empty folder and copy the deck into it as `index.html`, with only the local files it uses (images, videos, fonts) at the same relative paths. Never publish the folder the deck was saved in: it can hold other files.
+
+2. **Publish the folder** — Run:
 
    ```bash
    npx -y @shipstatic/ship@3 <folder> --json
@@ -341,11 +342,11 @@ This gives the user a link without creating an account, using ShipStatic.
 
    If the deck looks private, like a pitch or an internal review, ask the user whether they want a password before you publish. If they do, or if they ask for one, add `--password <password>` and tell them the password. Visitors type it before they see anything.
 
-3. **Share the link.** Tell the user:
+3. **Share the URL** — Tell the user:
    - The live URL (`url` in the output), which works on any device
    - The day it stops working (`expires`, a Unix timestamp)
-   - That opening the `claim` link and signing in keeps it online for good. The claim link is only for them: don't put it in the deck or share it anywhere else.
-   - Publishing again gives a new link, and the old one keeps working until it ends.
+   - That opening the `claim` link and signing in keeps it online for good, and that the claim link is only for them: not for the deck, and not for anyone else
+   - That publishing again gives a new link, and the old one keeps working until it ends
 
 ### 6B: Export to PDF
 

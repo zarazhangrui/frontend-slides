@@ -339,7 +339,7 @@ This gives the user a link without creating an account, using ShipStatic.
    npx -y @shipstatic/ship@3 <folder> --json
    ```
 
-   If the user wants the deck private, add `--password <password>` and tell them the password.
+   If the deck looks private, like a pitch or an internal review, ask the user whether they want a password before you publish. If they do, or if they ask for one, add `--password <password>` and tell them the password. Visitors type it before they see anything.
 
 3. **Share the link.** Tell the user:
    - The live URL (`url` in the output), which works on any device

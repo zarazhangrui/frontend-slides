@@ -564,7 +564,7 @@ bash scripts/deploy.sh ./my-deck/
 bash scripts/deploy.sh ./presentation.html
 ```
 
-Uses [Vercel](https://vercel.com) (free tier) if you're signed in to it, or ask for it; the skill walks you through signup and login if it's your first time. Otherwise the skill publishes your slides with [ShipStatic](https://shipstatic.com), with no account needed, and tells you when the link stops working and how to keep it.
+Uses [Vercel](https://vercel.com) (free tier) if you're signed in to it, or ask for it; the skill walks you through signup and login if it's your first time. Otherwise the skill publishes your slides with [ShipStatic](https://shipstatic.com), with no account needed, and tells you when the link stops working and how to keep it. You can also protect it with a password.
 
 ### Export to PDF
 
